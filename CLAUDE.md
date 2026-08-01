@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Accentra** is a Windows system tray app that enables accented character input across all Windows applications (Discord, Messenger, browsers, etc.) by intercepting keystrokes globally via a Win32 low-level keyboard hook.
+**Accentra** is a system tray / menu bar app that enables accented character input across all applications by intercepting keystrokes globally. It is available on **Windows** and **macOS**, with shared accent map logic and independent platform implementations.
+
+The Windows app uses a Win32 low-level keyboard hook; the macOS app uses Core Graphics event taps.
 
 ## UX Behavior
 
@@ -17,9 +19,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Stack
 
+### Windows (`Accentra.csproj`)
 - **.NET 8 + WinForms** — WinForms is used only for the system tray icon (`NotifyIcon`) and message loop; there is no application window
 - **Win32 API via P/Invoke** for the global keyboard hook and character injection
 - **WinRT APIs** (`Windows.ApplicationModel`, `Windows.Storage`) for MSIX startup task and data folder access
+
+### macOS (`Accentra.Mac/Accentra.Mac.csproj`)
+- **.NET 10** console app — no UI framework; menu bar icon managed via AppKit P/Invoke
+- **Core Graphics event tap** (`CGEventTapCreate`) for the global keyboard hook
+- **Core Foundation run loop** (`CFRunLoop`) as the main loop
+- Shares `AccentMaps.cs` and `Logger.cs` with the Windows project
 
 ## Architecture
 
@@ -46,13 +55,21 @@ Uses `SendInput` to inject Unicode characters. To replace the current character:
 
 Each base character (e, a, o, u, n, c, etc.) maps to an ordered `char[]` of variants. Cycling wraps back to the plain character at the end of the list. The maps are loaded from `accent-maps.json` in the app's data folder (`Installer.AccentMapsDir`), falling back to the embedded default if the file is absent or malformed.
 
-## Key Win32 APIs
+## Key APIs
 
+### Windows
 - `SetWindowsHookEx` / `UnhookWindowsHookEx` — hook lifecycle
 - `CallNextHookEx` — pass keystroke through
 - `SendInput` — inject backspace and accented characters
 
+### macOS
+- `CGEventTapCreate` — global keyboard event tap
+- `CGEventPost` — inject backspace and accented characters
+- `NSStatusBar` / `NSMenu` — menu bar icon and menu
+
 ## Deployment & Lifecycle
+
+### Windows
 
 Distributed via the **Windows Store** as an MSIX package. The `Package.appxmanifest` declares:
 - `runFullTrust` capability — required for `WH_KEYBOARD_LL`
@@ -82,12 +99,38 @@ Exit
 
 Uses `Windows.ApplicationModel.StartupTask` API when running as MSIX, falls back to the `HKCU\...\Run` registry key when running unpackaged (dev/testing).
 
+### macOS
+
+Distributed as a signed and notarized **DMG** (drag-to-Applications) via GitHub Releases. Also installable via **Homebrew** (`brew install --cask accentra`).
+
+- Requires macOS 13 (Ventura) or later
+- Requires **Accessibility permission** (`System Settings → Privacy & Security → Accessibility`) for the event tap to work
+- `Installer.cs` manages the data folder (`~/Library/Application Support/Accentra/`) and login item (`SMAppService`)
+- Version is set in `Accentra.Mac/Accentra.Mac.csproj` (`<FileVersion>`) and stamped into `Info.plist` by `package-mac.sh`
+- Releases are triggered by pushing a `mac-v*` tag; the `release-mac.yml` workflow builds both `osx-arm64` and `osx-x64`, signs, notarizes, and publishes the GitHub Release
+
+### macOS Tray Menu
+
+```
+Start at Login  ✓
+─────────────────────
+Edit accent maps...
+About Accentra...
+Report a problem...
+─────────────────────
+Quit
+```
+
 ## Limitations
 
 - The hook does not intercept keystrokes in windows running at a higher privilege level (UAC elevated processes). Workaround: run `Accentra.exe` from an elevated command prompt — the app execution alias makes this possible without knowing the install path.
 - Does not work with the Windows touch/soft keyboard — touch input bypasses `WH_KEYBOARD_LL` entirely.
 
 ## Versioning Policy
+
+The Windows and macOS apps are **versioned independently**. Both follow `Major.Minor.Revision` for releases, with an optional 4th part during development:
+
+### Windows (`Accentra.csproj` → `<Version>`)
 
 Versions follow `Major.Minor.Revision` for releases, with an optional 4th part during development:
 
@@ -107,7 +150,13 @@ When the minor version bumps, reset revision to 0. When the major version bumps,
 
 The 4th part is hidden from users via `DisplayVersion` in `TrayApp.cs`.
 
+### macOS (`Accentra.Mac/Accentra.Mac.csproj` → `<FileVersion>`)
+
+Same `Major.Minor.Revision` scheme and 4th-part convention, but versioned independently of Windows. Mac changelog lives in `Accentra.Mac/CHANGELOG.md`. Mac releases are tagged `mac-vX.Y.Z`.
+
 ## Release Process
+
+### Windows
 
 1. Work on a feature branch — bump version in `Accentra.csproj` and add a CHANGELOG.md entry as part of the PR
 2. Open a PR to `main` — CI build must pass
@@ -117,7 +166,14 @@ The 4th part is hidden from users via `DisplayVersion` in `TrayApp.cs`.
 
 If the version was not bumped, the release step skips silently (tag already exists).
 
-### After Store certification
+### macOS
+
+1. Work on a feature branch — bump `<FileVersion>` in `Accentra.Mac/Accentra.Mac.csproj` and add a `Accentra.Mac/CHANGELOG.md` entry
+2. Open a PR to `main` — no CI build for Mac on PRs (builds run on macOS runners only on tag push)
+3. Merge PR → push a `mac-vX.Y.Z` tag → `release-mac.yml` builds, signs, notarizes, and publishes the GitHub Release
+4. Update the Homebrew cask with the new version and SHA256
+
+### After Store certification (Windows)
 
 Once Microsoft certifies the new version and it is live in the Store, open a follow-up PR that updates `docs/index.html`:
 - Update the **"What's new in X.Y.Z"** section heading and bullet(s) to reflect the newly certified version
