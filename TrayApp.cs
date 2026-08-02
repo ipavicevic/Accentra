@@ -56,7 +56,7 @@ class TrayApp : ApplicationContext
                 Installer.AccentMapsDir) { UseShellExecute = true }));
         menu.Items.Add("Open log file...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("notepad.exe", Logger.LogPath) { UseShellExecute = true }));
-        menu.Items.Add("About Accentra...", null, (_, _) =>
+        menu.Items.Add($"About Accentra {DisplayVersion}...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("https://ipavicevic.github.io/Accentra/") { UseShellExecute = true }));
         menu.Items.Add("Report a problem...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("https://ipavicevic.github.io/Accentra/#known-issues") { UseShellExecute = true }));
