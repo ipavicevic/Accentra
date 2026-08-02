@@ -2,6 +2,11 @@
 
 All notable changes are documented here. Entries are written when the PR is merged — copy the relevant section into Partner Center's "What's new in this version" field when submitting a Store update.
 
+## [2.3.0] - 2026-08-02
+
+### Changed
+- Sections are now toggled directly from a submenu instead of a separate dialog window.
+
 ## [2.2.1] - 2026-06-24
 
 ### Fixed
