@@ -40,7 +40,14 @@ class TrayApp : ApplicationContext
         menu.Items.Add(startWithWindowsItem);
         menu.Items.Add(pauseItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Sections...", null, (_, _) => new SectionsForm().ShowDialog());
+        var sectionsItem = new ToolStripMenuItem("Sections");
+        foreach (var (name, enabled) in AccentMaps.GetSections())
+        {
+            var item = new ToolStripMenuItem(name) { Checked = enabled, CheckOnClick = true };
+            item.Click += (_, _) => AccentMaps.ToggleSection(item.Text);
+            sectionsItem.DropDownItems.Add(item);
+        }
+        menu.Items.Add(sectionsItem);
         menu.Items.Add(new ToolStripSeparator());
         if (!elevated)
             menu.Items.Add("Run elevated...", null, (_, _) => RunElevated());
@@ -49,7 +56,7 @@ class TrayApp : ApplicationContext
                 Installer.AccentMapsDir) { UseShellExecute = true }));
         menu.Items.Add("Open log file...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("notepad.exe", Logger.LogPath) { UseShellExecute = true }));
-        menu.Items.Add("About Accentra...", null, (_, _) =>
+        menu.Items.Add($"About Accentra {DisplayVersion}...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("https://ipavicevic.github.io/Accentra/") { UseShellExecute = true }));
         menu.Items.Add("Report a problem...", null, (_, _) =>
             Process.Start(new ProcessStartInfo("https://ipavicevic.github.io/Accentra/#known-issues") { UseShellExecute = true }));
