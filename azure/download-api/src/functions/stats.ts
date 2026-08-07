@@ -4,39 +4,15 @@ import {
   HttpResponseInit,
   InvocationContext,
 } from "@azure/functions";
-import { DefaultAzureCredential } from "@azure/identity";
-import { LogsQueryClient, LogsQueryResultStatus } from "@azure/monitor-query";
+import { DownloadEvent, listDownloadEvents } from "../downloadEvents";
 
-// Use DefaultAzureCredential - works with:
-// - Managed Identity (in Azure)
-// - Azure CLI credentials (local development)
-const credential = new DefaultAzureCredential();
-const client = new LogsQueryClient(credential);
-
-const APP_INSIGHTS_RESOURCE_ID = process.env.APPLICATIONINSIGHTS_RESOURCE_ID || "";
-
-// Raw per-event rows, not pre-aggregated by day -- Application Insights
-// timestamps are UTC, and only the browser knows the viewer's local
-// timezone, so day-bucketing has to happen client-side to be correct.
-const QUERY = `
-customEvents
-| where name == "Download"
-| extend arch = tostring(customDimensions["arch"]), country = tostring(customDimensions["country"])
-| project timestamp, arch, country
-| order by timestamp desc
-`;
-
-interface DownloadEvent {
-  timestamp: string;
-  arch: string;
-  country: string;
-}
+const WINDOW_DAYS = 90;
 
 function renderPage(events: DownloadEvent[]): string {
   // Data volume is tiny (dozens of events) -- embedding it inline and doing
   // all aggregation in the browser is simpler than a separate JSON endpoint,
   // and it's the only way to bucket "by day" using the viewer's own
-  // timezone rather than Application Insights' UTC timestamps.
+  // timezone rather than the stored UTC timestamps.
   const eventsJson = JSON.stringify(events).replace(/</g, "\\u003c");
 
   return `<!doctype html>
@@ -117,27 +93,13 @@ export async function stats(
   request: HttpRequest,
   context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  if (!APP_INSIGHTS_RESOURCE_ID) {
-    return { status: 500, body: "APPLICATIONINSIGHTS_RESOURCE_ID is not configured" };
+  let events: DownloadEvent[];
+  try {
+    events = await listDownloadEvents(WINDOW_DAYS);
+  } catch (err) {
+    context.error("Failed to read download events", err);
+    return { status: 502, body: "Could not read download activity" };
   }
-
-  const result = await client.queryResource(APP_INSIGHTS_RESOURCE_ID, QUERY, { duration: "P90D" });
-
-  if (result.status !== LogsQueryResultStatus.Success) {
-    context.error("Log query failed", result.partialError);
-    return { status: 502, body: "Query failed" };
-  }
-
-  const table = result.tables[0];
-  const timestampIdx = table.columnDescriptors.findIndex((c) => c.name === "timestamp");
-  const archIdx = table.columnDescriptors.findIndex((c) => c.name === "arch");
-  const countryIdx = table.columnDescriptors.findIndex((c) => c.name === "country");
-
-  const events: DownloadEvent[] = table.rows.map((row) => ({
-    timestamp: row[timestampIdx] as string,
-    arch: row[archIdx] as string,
-    country: row[countryIdx] as string,
-  }));
 
   return {
     status: 200,
