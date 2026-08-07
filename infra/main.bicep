@@ -45,6 +45,16 @@ resource functionStorageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' =
   }
 }
 
+// Container for download activity logging (one append blob per UTC day,
+// read back by the /stats endpoint) -- plain blobs instead of Application
+// Insights custom events by design.
+resource downloadsContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: '${functionStorageAccount.name}/default/downloads'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
 // ============================================================================
 // Application Insights
 // ============================================================================
@@ -104,8 +114,11 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
           value: appInsights.properties.ConnectionString
         }
         {
-          name: 'APPLICATIONINSIGHTS_RESOURCE_ID'
-          value: appInsights.id
+          // Download activity is logged as plain blobs (see downloadsContainer),
+          // read via the Function's own Managed Identity -- no connection
+          // string/key needed, just the account's blob endpoint.
+          name: 'DOWNLOADS_STORAGE_ACCOUNT_URL'
+          value: 'https://${functionStorageAccount.name}.blob.${environment().suffixes.storage}'
         }
         {
           name: 'EXCLUDED_IPS'
@@ -146,18 +159,6 @@ resource functionStorageAccountContributorRole 'Microsoft.Authorization/roleAssi
   properties: {
     principalId: functionApp.identity.principalId
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '17d1049b-9a84-46fb-8f53-869881c3d3ab')
-    principalType: 'ServicePrincipal'
-  }
-}
-
-// Monitoring Reader role for Function App on Application Insights (for the /stats
-// endpoint's Log Analytics query via LogsQueryClient + DefaultAzureCredential)
-resource functionMonitoringReaderRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(appInsights.id, functionApp.id, 'Monitoring Reader')
-  scope: appInsights
-  properties: {
-    principalId: functionApp.identity.principalId
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
     principalType: 'ServicePrincipal'
   }
 }

@@ -4,8 +4,8 @@ import {
   HttpResponseInit,
   InvocationContext,
 } from "@azure/functions";
-import * as appInsights from "applicationinsights";
 import * as geoip from "geoip-lite";
+import { logDownloadEvent } from "../downloadEvents";
 
 const REPO = "ipavicevic/Accentra";
 // Not /releases/latest -- Windows and Mac share one release stream in this
@@ -121,10 +121,12 @@ export async function downloadRedirect(
   const country = ip ? (geoip.lookup(ip)?.country ?? "unknown") : "unknown";
 
   if (!ip || !EXCLUDED_IPS.has(ip)) {
-    appInsights.defaultClient?.trackEvent({
-      name: "Download",
-      properties: { arch, country },
-    });
+    try {
+      await logDownloadEvent(arch, country);
+    } catch (err) {
+      // Don't let a storage hiccup break the actual download.
+      context.error("Failed to log download event", err);
+    }
   }
 
   return { status: 302, headers: { Location: url } };
