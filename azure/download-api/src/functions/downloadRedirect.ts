@@ -8,7 +8,12 @@ import * as appInsights from "applicationinsights";
 import * as geoip from "geoip-lite";
 
 const REPO = "ipavicevic/Accentra";
-const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+// Not /releases/latest -- Windows and Mac share one release stream in this
+// repo, and that endpoint resolves to the single most-recently-published
+// non-prerelease release across BOTH (e.g. a Windows-only release with no
+// .dmg assets), which 404s every Mac download. List releases instead and
+// pick the newest non-prerelease one tagged mac-v*.
+const RELEASES_LIST_URL = `https://api.github.com/repos/${REPO}/releases`;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 // Own-machine testing shouldn't pollute real activity counts. Comma-separated
@@ -31,7 +36,7 @@ interface LatestReleaseCache {
 
 let cache: LatestReleaseCache | null = null;
 
-// Resolves the current latest release's DMG asset URLs, cached briefly so
+// Resolves the current latest Mac release's DMG asset URLs, cached briefly so
 // docs/mac.html's links never need updating on a new release without
 // hammering the GitHub API on every download.
 async function getLatestAssetUrls(): Promise<Partial<Record<Arch, string>>> {
@@ -39,13 +44,23 @@ async function getLatestAssetUrls(): Promise<Partial<Record<Arch, string>>> {
     return cache.assetUrls;
   }
 
-  const res = await fetch(LATEST_RELEASE_URL, {
+  const res = await fetch(RELEASES_LIST_URL, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "accentra-download-api" },
   });
   if (!res.ok) {
-    throw new Error(`GitHub API returned ${res.status} for latest release`);
+    throw new Error(`GitHub API returned ${res.status} for releases list`);
   }
-  const release = (await res.json()) as { assets: { name: string; browser_download_url: string }[] };
+  const releases = (await res.json()) as {
+    tag_name: string;
+    prerelease: boolean;
+    assets: { name: string; browser_download_url: string }[];
+  }[];
+
+  // Releases are returned newest-first; take the first non-prerelease Mac one.
+  const release = releases.find((r) => !r.prerelease && r.tag_name.startsWith("mac-v"));
+  if (!release) {
+    throw new Error("No published mac-v* release found");
+  }
 
   const assetUrls: Partial<Record<Arch, string>> = {};
   for (const asset of release.assets) {
